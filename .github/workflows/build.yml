@@ -1,0 +1,43 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      VER: "4.8"
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Ekstrak zip
+        run: unzip -q DataBridge.zip
+      - name: Pasang Godot
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/$VER-stable
+          wget -q $BASE/Godot_v$VER-stable_linux.x86_64.zip -O /tmp/godot.zip
+          wget -q $BASE/Godot_v$VER-stable_export_templates.tpz -O /tmp/tpl.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mkdir -p ~/.local/share/godot/export_templates/$VER.stable
+          unzip -q -j /tmp/tpl.zip -d ~/.local/share/godot/export_templates/$VER.stable
+      - name: Atur SDK dan keystore
+        run: |
+          keytool -genkeypair -keystore /tmp/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path="%s"\nexport/android/java_sdk_path="%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-$VER.tres
+      - name: Kompilasi C++ dan ekspor APK
+        run: |
+          cd DataBridge
+          mkdir -p bin build
+          "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++ -std=c++17 -O2 -static-libstdc++ native/rootbridge.cpp -o bin/rootbridge
+          /tmp/godot/Godot_v$VER-stable_linux.x86_64 --headless --import
+          /tmp/godot/Godot_v$VER-stable_linux.x86_64 --headless --export-debug Android build/DataBridge.apk
+          test -s build/DataBridge.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DataBridge-apk
+          path: DataBridge/build/DataBridge.apk
